@@ -1,0 +1,6 @@
+{
+  "name": "IronSheet",
+  "description": "Mobile gym workout tracker connected to Google Sheets for logging sessions, viewing history, and charting strength progress over time.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
