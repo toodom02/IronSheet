@@ -34,23 +34,16 @@ interface SettingsModalProps {
 }
 
 const FIELD_LABELS: Array<{ key: MappedField; label: string; hint: string }> = [
-  { key: 'sessionName', label: 'Session / Workout', hint: 'e.g. S01, S02, Push, Pull' },
-  { key: 'dateInput', label: 'Date (Input)', hint: 'Entered on first row of a session' },
-  { key: 'date', label: 'Session Date', hint: 'Date column repeated on every row' },
+  { key: 'sessionName', label: 'Session', hint: 'e.g. S01, S02, Push, Pull' },
+  { key: 'date', label: 'Date', hint: 'Workout session date' },
   { key: 'exercise', label: 'Exercise', hint: 'Movement name for strength charts' },
   { key: 'equipment', label: 'Equipment', hint: 'e.g. Machine, Dumbbell, Cable' },
   { key: 'sets', label: 'Sets', hint: 'Number of sets performed' },
   { key: 'reps', label: 'Reps', hint: 'Repetitions per set' },
   { key: 'baseWeight', label: 'Base Weight', hint: 'Primary stack/dumbbell weight' },
   { key: 'microWeight', label: 'Micro Weight', hint: 'Add-on mini plates (e.g. 2.3, 4.6)' },
-  { key: 'weight', label: 'Total Weight', hint: 'Combined load used for PRs & volume' },
-  { key: 'totalVolume', label: 'Total Volume', hint: 'Sets × Reps × Total Weight' },
   { key: 'supersetGroup', label: 'Superset Group', hint: 'Optional group letter (A, B, ...)' },
-  { key: 'lastTimeRef', label: 'Last Time (Ref)', hint: 'Optional reference column' },
-  { key: 'unit', label: 'Unit', hint: 'Optional kg / lb column' },
-  { key: 'rpe', label: 'RPE / Effort', hint: 'Optional intensity rating' },
-  { key: 'duration', label: 'Duration', hint: 'Optional session length in minutes' },
-  { key: 'notes', label: 'Notes', hint: 'Comments or cues' },
+  { key: 'notes', label: 'Notes', hint: 'Comments or cues (stored as raw text)' },
 ];
 
 export function SettingsModal({

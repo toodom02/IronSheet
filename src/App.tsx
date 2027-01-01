@@ -368,7 +368,6 @@ export default function App() {
   const handleSubmitWorkoutDraft = (payload: {
     dateIso: string;
     sessionName: string;
-    duration: string;
     exercises: DraftExercise[];
   }) => {
     if (!bundle || !savedConfig) return;

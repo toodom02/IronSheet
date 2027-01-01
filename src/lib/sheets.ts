@@ -10,6 +10,7 @@ import {
   WorkoutEntry,
   WorkoutSession,
 } from '../types/workout';
+
 const DEFAULT_WORKOUT_HEADERS = [
   'Session',
   'Date',
@@ -23,6 +24,19 @@ const DEFAULT_WORKOUT_HEADERS = [
   'Notes',
 ] as const;
 
+const MAPPED_FIELDS: MappedField[] = [
+  'sessionName',
+  'date',
+  'exercise',
+  'equipment',
+  'sets',
+  'reps',
+  'baseWeight',
+  'microWeight',
+  'supersetGroup',
+  'notes',
+];
+
 const SHEETS_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 const DRIVE_BASE = 'https://www.googleapis.com/drive/v3/files';
 
@@ -33,7 +47,7 @@ export class AuthExpiredError extends Error {
   }
 }
 
-export class SheetsApiError extends Error {
+class SheetsApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
     super(message);
@@ -84,9 +98,8 @@ export function extractSpreadsheetId(input: string): string | null {
 }
 
 /** Quote a sheet tab name safely for A1 notation. */
-export function quoteSheetName(sheetName: string): string {
-  const escaped = sheetName.replace(/'/g, "''");
-  return `'${escaped}'`;
+function quoteSheetName(sheetName: string): string {
+  return `'${sheetName.replace(/'/g, "''")}'`;
 }
 
 /** Convert a 0-based column index to A1 column letters (0 -> A, 25 -> Z, 26 -> AA). */
@@ -100,15 +113,23 @@ export function columnIndexToLetter(index: number): string {
   return result;
 }
 
+/** Allow only http(s) URLs for external anchors. */
+export function safeExternalUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** List spreadsheets accessible in the user's Google Drive using metadata scope. */
 export async function listUserSpreadsheets(
   token: string,
   query?: string
 ): Promise<SpreadsheetSummary[]> {
-  const escapedQuery = query
-    ?.trim()
-    .replace(/\\/g, '\\\\')
-    .replace(/'/g, "\\'");
+  const escapedQuery = query?.trim().replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   let q = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false";
   if (escapedQuery) {
     q += ` and name contains '${escapedQuery}'`;
@@ -130,7 +151,7 @@ export async function listUserSpreadsheets(
   return data.files || [];
 }
 
-/** Open the native Google Drive Picker restricted to Google Sheets (no developer key required). */
+/** Open the native Google Drive Picker restricted to Google Sheets. */
 export function openGooglePicker(token: string): Promise<SpreadsheetSummary | null> {
   return new Promise((resolve, reject) => {
     const win = window as unknown as {
@@ -142,13 +163,17 @@ export function openGooglePicker(token: string): Promise<SpreadsheetSummary | nu
           PickerBuilder: new () => {
             addView: (view: unknown) => unknown;
             setOAuthToken: (t: string) => unknown;
-            setCallback: (cb: (data: { action: string; docs?: Array<{ id: string; name: string; url?: string }> }) => void) => unknown;
+            setCallback: (
+              cb: (data: {
+                action: string;
+                docs?: Array<{ id: string; name: string; url?: string }>;
+              }) => void
+            ) => unknown;
             setOrigin: (origin: string) => unknown;
             setTitle: (title: string) => unknown;
             build: () => { setVisible: (v: boolean) => void };
           };
           DocsView: new (viewId: string) => {
-            setIncludeFolders: (b: boolean) => unknown;
             setMimeTypes: (m: string) => unknown;
           };
           ViewId: { SPREADSHEETS: string };
@@ -184,17 +209,12 @@ export function openGooglePicker(token: string): Promise<SpreadsheetSummary | nu
         builder.setCallback((data) => {
           if (data.action === win.google!.picker.Action.PICKED && data.docs?.[0]) {
             const doc = data.docs[0];
-            resolve({
-              id: doc.id,
-              name: doc.name,
-              webViewLink: doc.url,
-            });
+            resolve({ id: doc.id, name: doc.name, webViewLink: doc.url });
           } else if (data.action === win.google!.picker.Action.CANCEL) {
             resolve(null);
           }
         });
-        const picker = builder.build();
-        picker.setVisible(true);
+        builder.build().setVisible(true);
       } catch (err) {
         reject(err instanceof Error ? err : new Error('Could not open Google Picker.'));
       }
@@ -211,7 +231,7 @@ export function openGooglePicker(token: string): Promise<SpreadsheetSummary | nu
   });
 }
 
-/** Fetch spreadsheet metadata including real sheet tab titles (never assumes "Sheet1"). */
+/** Fetch spreadsheet metadata including real sheet tab titles. */
 export async function fetchSpreadsheetMeta(
   spreadsheetId: string,
   token: string
@@ -261,18 +281,7 @@ export function pickBestWorkoutTab(meta: SpreadsheetMeta): string {
   return match?.title || meta.sheets[0]?.title || '';
 }
 
-/** Allow only http(s) URLs for external anchors. */
-export function safeExternalUrl(url: string | undefined): string | undefined {
-  if (!url) return undefined;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Create a clean new Gym Workout Log spreadsheet matching the 10-column raw input schema. */
+/** Create a clean new Gym Workout Log spreadsheet matching the 10-column schema. */
 export async function createWorkoutSpreadsheet(
   token: string,
   title = 'Gym Workout Log',
@@ -344,8 +353,8 @@ export async function createWorkoutSpreadsheet(
   };
 }
 
-/** Auto-detect column indices from header labels, supporting both streamlined 10-column and legacy 14-column gym schemas. */
-export function detectColumnMapping(headers: string[]): ColumnMapping {
+/** Auto-detect column indices for the 10 workout columns. */
+function detectColumnMapping(headers: string[]): ColumnMapping {
   const normalized = headers.map((h) => h.trim().toLowerCase().replace(/[_-]+/g, ' '));
   const used = new Set<number>();
 
@@ -368,83 +377,55 @@ export function detectColumnMapping(headers: string[]): ColumnMapping {
   };
 
   return {
-    dateInput: findIndex(['date (input)', 'date input', 'input date'], ['date (input)', 'date input']),
-    date: findIndex(
-      ['session date', 'date', 'day', 'workout date', 'timestamp'],
-      ['session date', 'date', 'timestamp', 'when']
-    ),
     sessionName: findIndex(
-      ['session', 'workout', 'split', 'routine', 'program', 'workout type', 'session name', 'focus', 'day type', 'muscle group', 'category'],
-      ['session', 'workout', 'split', 'routine', 'focus', 'muscle']
+      ['session', 'workout', 'split', 'routine', 'session name'],
+      ['session', 'workout', 'split', 'routine']
+    ),
+    date: findIndex(
+      ['date', 'session date', 'workout date', 'timestamp', 'day'],
+      ['date', 'timestamp']
     ),
     exercise: findIndex(
-      ['exercise', 'movement', 'lift', 'exercise name', 'activity', 'name'],
-      ['exercise', 'movement', 'lift', 'activity']
+      ['exercise', 'movement', 'lift', 'exercise name', 'activity'],
+      ['exercise', 'movement', 'lift']
     ),
     equipment: findIndex(
-      ['equipment', 'gear', 'machine', 'modality', 'apparatus', 'implement'],
+      ['equipment', 'gear', 'machine', 'modality', 'apparatus'],
       ['equipment', 'modality']
     ),
-    sets: findIndex(['sets', 'set', 'total sets', '# sets', 'num sets', 'rounds'], ['set']),
-    reps: findIndex(['reps', 'rep', 'repetitions', 'total reps', '# reps'], ['rep']),
+    sets: findIndex(['sets', 'set', 'total sets', '# sets'], ['set']),
+    reps: findIndex(['reps', 'rep', 'repetitions', '# reps'], ['rep']),
     baseWeight: findIndex(
-      ['base weight (kg)', 'base weight (lb)', 'base weight (lbs)', 'base weight'],
-      ['base weight']
+      [
+        'base weight (kg)',
+        'base weight (lb)',
+        'base weight (lbs)',
+        'base weight',
+        'weight (kg)',
+        'weight (lb)',
+        'weight (lbs)',
+        'weight',
+        'load',
+      ],
+      ['base weight', 'weight', 'load']
     ),
     microWeight: findIndex(
       ['micro weight (kg)', 'micro weight (lb)', 'micro weight (lbs)', 'micro weight', 'micro', 'mini weight'],
       ['micro weight', 'micro', 'mini']
     ),
-    weight: findIndex(
-      [
-        'total weight (kg)',
-        'total weight (lb)',
-        'total weight (lbs)',
-        'total weight',
-        'weight',
-        'load',
-        'weight kg',
-        'weight lb',
-        'weight lbs',
-        'weight (kg)',
-        'weight (lb)',
-        'weight (lbs)',
-        'kg',
-        'lbs',
-        'lb',
-      ],
-      ['total weight', 'weight', 'load', 'kg', 'lbs', 'resistance']
-    ),
-    totalVolume: findIndex(
-      ['total volume (kg)', 'total volume (lb)', 'total volume (lbs)', 'total volume', 'volume (kg)', 'volume (lb)', 'volume'],
-      ['total volume', 'volume']
-    ),
     supersetGroup: findIndex(
       ['superset group', 'superset', 'ss group', 'group', 'circuit'],
       ['superset']
-    ),
-    lastTimeRef: findIndex(
-      ['last time (ref)', 'last time', 'previous', 'prev ref'],
-      ['last time', 'prev ref']
-    ),
-    unit: findIndex(['unit', 'units', 'kg/lb', 'kg/lbs'], ['unit']),
-    rpe: findIndex(['rpe', 'effort', 'rir', 'intensity', 'difficulty'], ['rpe', 'effort', 'intensity']),
-    duration: findIndex(
-      ['duration', 'duration min', 'duration (min)', 'duration (mins)', 'time', 'minutes', 'mins'],
-      ['duration', 'minute', 'min']
     ),
     notes: findIndex(['notes', 'note', 'comments', 'comment', 'remarks', 'memo'], ['note', 'comment', 'remark']),
   };
 }
 
-export function detectUnitFromHeaders(headers: string[], mapping: ColumnMapping): WeightUnit {
-  const candidates = [mapping.weight, mapping.baseWeight, mapping.totalVolume];
-  for (const idx of candidates) {
-    if (idx !== null) {
-      const label = (headers[idx] || '').toLowerCase();
-      if (/\blbs?\b|\bpounds?\b/.test(label)) return 'lb';
-      if (/\bkg\b|\bkilos?\b|\bkilograms?\b/.test(label)) return 'kg';
-    }
+function detectUnitFromHeaders(headers: string[], mapping: ColumnMapping): WeightUnit {
+  if (mapping.baseWeight !== null) {
+    const label = (headers[mapping.baseWeight] || '').toLowerCase();
+    if (/\blbs?\b|\bpounds?\b/.test(label)) return 'lb';
+    if (/\bkg\b|\bkilos?\b|\bkilograms?\b/.test(label)) return 'kg';
   }
   return 'kg';
 }
@@ -459,22 +440,12 @@ function parseNumeric(val: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function parseUnitFromWeight(val: string | undefined): string {
-  if (!val) return '';
-  if (/\blbs?\b/i.test(val)) return 'lb';
-  if (/\bkg\b/i.test(val)) return 'kg';
-  return '';
-}
-
 function toIsoDateString(year: number, month: number, day: number): string {
-  const y = String(year).padStart(4, '0');
-  const m = String(month).padStart(2, '0');
-  const d = String(day).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-/** Robust parser for YYYY-MM-DD, MM/DD/YYYY, DD/MM/YYYY, "Jan 4, 2027", etc. */
-export function parseSheetDate(raw: string): {
+/** Parse YYYY-MM-DD, MM/DD/YYYY, DD/MM/YYYY, or natural dates like "Jan 4, 2027". */
+function parseSheetDate(raw: string): {
   dateIso: string;
   dateDisplay: string;
   timestamp: number;
@@ -540,7 +511,7 @@ export function getTodayIso(): string {
 }
 
 /** Epley estimated 1-rep max formula. */
-export function computeE1RM(weight: number | null, reps: number | null): number | null {
+function computeE1RM(weight: number | null, reps: number | null): number | null {
   if (!weight || weight <= 0 || !reps || reps <= 0) return null;
   if (reps === 1) return weight;
   if (reps > 30) return null;
@@ -581,7 +552,7 @@ export async function loadWorkoutSheet(
   spreadsheetId: string,
   sheetName: string,
   token: string,
-  customMapping?: ColumnMapping
+  customMapping?: Partial<ColumnMapping>
 ): Promise<SheetDataBundle> {
   const meta = await fetchSpreadsheetMeta(spreadsheetId, token);
   const resolvedSheetName =
@@ -610,26 +581,22 @@ export async function loadWorkoutSheet(
   const dataRows = values.slice(headerRowIndex + 1);
 
   const autoMapping = detectColumnMapping(headers);
-  const mapping: ColumnMapping = customMapping
-    ? { ...autoMapping, ...customMapping }
-    : autoMapping;
+  const mapping: ColumnMapping = { ...autoMapping };
+  if (customMapping) {
+    // Ignore any removed legacy mapping keys that may still sit in localStorage
+    for (const field of MAPPED_FIELDS) {
+      const val = customMapping[field];
+      if (val !== undefined) {
+        mapping[field] = val;
+      }
+    }
+  }
 
   const detectedUnit = detectUnitFromHeaders(headers, mapping);
 
-  const mappedIndices = new Set<number>(
-    Object.values(mapping).filter((v): v is number => v !== null)
-  );
-  const extraColumns = headers
-    .map((label, index) => ({
-      index,
-      label: (label || '').trim() || `Column ${columnIndexToLetter(index)}`,
-    }))
-    .filter((c) => !mappedIndices.has(c.index));
-
   const entries: WorkoutEntry[] = [];
   dataRows.forEach((row, idx) => {
-    const isEmpty = !row || row.every((cell) => (cell || '').trim() === '');
-    if (isEmpty) return;
+    if (!row || row.every((cell) => (cell || '').trim() === '')) return;
 
     const rowNumber = headerRowIndex + 2 + idx;
     const get = (field: MappedField) => {
@@ -637,8 +604,7 @@ export async function loadWorkoutSheet(
       return col !== null && col < row.length ? (row[col] || '').trim() : '';
     };
 
-    const rawDate = get('date') || get('dateInput');
-    const parsedDate = parseSheetDate(rawDate);
+    const parsedDate = parseSheetDate(get('date'));
     const sessionName = get('sessionName') || 'Workout Session';
     const exercise = get('exercise');
     const equipment = get('equipment');
@@ -646,24 +612,18 @@ export async function loadWorkoutSheet(
     const reps = parseNumeric(get('reps'));
     const baseWeight = parseNumeric(get('baseWeight'));
     const microWeight = parseNumeric(get('microWeight'));
-    const rawTotalWeight = get('weight');
-    let weight = parseNumeric(rawTotalWeight);
-    if (weight === null && baseWeight !== null) {
-      weight = Math.round((baseWeight + (microWeight ?? 0)) * 100) / 100;
-    }
-    const unit = get('unit') || parseUnitFromWeight(rawTotalWeight) || detectedUnit;
+    const weight =
+      baseWeight !== null
+        ? Math.round((baseWeight + (microWeight ?? 0)) * 100) / 100
+        : null;
     const supersetGroup = get('supersetGroup');
-    const rpe = parseNumeric(get('rpe'));
-    const duration = parseNumeric(get('duration'));
     const notes = get('notes');
 
-    const sheetVolume = parseNumeric(get('totalVolume'));
     const effectiveSets = sets && sets > 0 ? sets : 1;
-    const computedVolume =
+    const volume =
       weight && weight > 0 && reps && reps > 0
         ? Math.round(effectiveSets * reps * weight * 10) / 10
         : 0;
-    const volume = sheetVolume !== null && sheetVolume > 0 ? sheetVolume : computedVolume;
     const estimated1RM = computeE1RM(weight, reps);
 
     entries.push({
@@ -681,21 +641,18 @@ export async function loadWorkoutSheet(
       baseWeight,
       microWeight,
       weight,
-      unit,
+      unit: detectedUnit,
       supersetGroup,
-      rpe,
-      duration,
       notes,
       volume,
       estimated1RM,
     });
   });
 
-  // Group entries into sessions. If sessionName is sequential (e.g. "S01".."S30"), group strictly by sessionName!
+  // Group entries into sessions. Sequential IDs (e.g. "S01".."S30") group strictly by sessionName.
   const sessionMap = new Map<string, WorkoutSession>();
   entries.forEach((entry) => {
-    const seq = isSequentialSessionId(entry.sessionName);
-    const key = seq
+    const key = isSequentialSessionId(entry.sessionName)
       ? `seq__${entry.sessionName.toUpperCase()}`
       : `${entry.dateIso || `row-${entry.rowNumber}`}__${entry.sessionName.toLowerCase()}`;
     const existing = sessionMap.get(key);
@@ -712,7 +669,6 @@ export async function loadWorkoutSheet(
         totalSets: entry.sets ?? 0,
         totalReps: (entry.sets ?? 1) * (entry.reps ?? 0),
         totalVolume: entry.volume,
-        duration: entry.duration,
         exerciseCount: entry.exercise ? 1 : 0,
         uniqueExercises: entry.exercise ? [entry.exercise] : [],
       });
@@ -727,9 +683,6 @@ export async function loadWorkoutSheet(
       existing.totalSets += entry.sets ?? 0;
       existing.totalReps += (entry.sets ?? 1) * (entry.reps ?? 0);
       existing.totalVolume = Math.round((existing.totalVolume + entry.volume) * 10) / 10;
-      if (entry.duration && (!existing.duration || entry.duration > existing.duration)) {
-        existing.duration = entry.duration;
-      }
       if (entry.exercise) {
         existing.exerciseCount += 1;
         if (!existing.uniqueExercises.includes(entry.exercise)) {
@@ -743,7 +696,7 @@ export async function loadWorkoutSheet(
   const allSequential =
     allSessions.length > 0 && allSessions.every((s) => isSequentialSessionId(s.sessionName));
 
-  // Newest first: use sequential order (S30 -> S01) if sequential IDs, else real date + orderIndex fallback
+  // Newest first
   const sessions = allSessions.sort((a, b) => {
     if (allSequential) return b.orderIndex - a.orderIndex;
     if (a.hasRealDate && b.hasRealDate && a.timestamp !== b.timestamp) {
@@ -752,7 +705,6 @@ export async function loadWorkoutSheet(
     return b.orderIndex - a.orderIndex;
   });
 
-  // Unique exercises & splits sorted by frequency
   const exerciseCounts = new Map<string, number>();
   const splitCounts = new Map<string, number>();
   entries.forEach((e) => {
@@ -770,7 +722,7 @@ export async function loadWorkoutSheet(
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([name]) => name);
 
-  // Compute Personal Records per exercise in true chronological row order
+  // Personal records per exercise in chronological row order
   const recordMap = new Map<
     string,
     ExerciseRecord & { sessionKeys: Set<string>; lastRow: number }
@@ -852,7 +804,6 @@ export async function loadWorkoutSheet(
     exercises,
     splits,
     exerciseRecords,
-    extraColumns,
     detectedUnit,
   };
 }
@@ -863,67 +814,37 @@ export function buildAppendRows(
   payload: {
     dateIso: string;
     sessionName: string;
-    duration: string;
     exercises: DraftExercise[];
   }
 ): Array<Array<string | number>> {
   const { headers, mapping } = bundle;
   const colCount = Math.max(headers.length, 1);
 
-  const hasBaseMicro = mapping.baseWeight !== null && mapping.microWeight !== null;
-
-  return payload.exercises.map((item, idx) => {
+  return payload.exercises.map((item) => {
     const row: Array<string | number> = Array.from({ length: colCount }, () => '');
-    const set = (field: MappedField, value: string | number | null | undefined) => {
+    const set = (field: MappedField, value: string | number) => {
       const col = mapping[field];
       if (col !== null && col >= 0 && col < row.length) {
-        row[col] = value === null || value === undefined ? '' : value;
+        row[col] = value;
       }
     };
 
-    const totalWeight = hasBaseMicro
-      ? Math.round((item.baseWeight + item.microWeight) * 100) / 100
-      : item.weight;
-    const totalVolume = Math.round(item.sets * item.reps * totalWeight * 10) / 10;
-
     set('sessionName', payload.sessionName.trim());
-    // Put Date (Input) only on the first row of the session, mirroring the user's spreadsheet convention
-    if (mapping.dateInput !== null && idx === 0) {
-      set('dateInput', payload.dateIso);
-    }
     set('date', payload.dateIso);
     set('exercise', item.exercise.trim());
     set('equipment', item.equipment.trim());
     set('sets', item.sets);
     set('reps', item.reps);
-    set('baseWeight', hasBaseMicro ? item.baseWeight : item.weight);
-    set('microWeight', hasBaseMicro ? item.microWeight : 0);
-    set('weight', totalWeight);
-    set('totalVolume', totalVolume);
+    set('baseWeight', item.baseWeight);
+    set('microWeight', mapping.microWeight !== null ? item.microWeight : 0);
     set('supersetGroup', item.supersetGroup.trim().toUpperCase());
-    set('unit', item.unit);
-    if (item.rpe.trim() !== '') {
-      const n = Number(item.rpe.trim());
-      set('rpe', Number.isFinite(n) ? n : item.rpe.trim());
-    }
-    if (payload.duration.trim() !== '') {
-      const n = Number(payload.duration.trim());
-      set('duration', Number.isFinite(n) ? n : payload.duration.trim());
-    }
     set('notes', item.notes.trim());
-
-    Object.entries(item.extraValues).forEach(([colIdxStr, val]) => {
-      const col = Number(colIdxStr);
-      if (Number.isInteger(col) && col >= 0 && col < row.length) {
-        row[col] = val.trim();
-      }
-    });
 
     return row;
   });
 }
 
-/** Append one or more workout rows to the Google Sheets workout table using RAW mode so text notes never parse as formulas. */
+/** Append workout rows using RAW mode so text notes never parse as formulas. */
 export async function appendWorkoutRows(
   spreadsheetId: string,
   sheetName: string,
@@ -940,7 +861,7 @@ export async function appendWorkoutRows(
   });
 }
 
-/** Update a single existing row in Google Sheets using RAW mode so text notes never parse as formulas. */
+/** Update a single existing row using RAW mode so text notes never parse as formulas. */
 export async function updateWorkoutRow(
   spreadsheetId: string,
   sheetName: string,
@@ -1018,7 +939,7 @@ export function computeWeeklyVolume(sessions: WorkoutSession[], maxWeeks = 10) {
 /** Compute per-session volume bars (chronological order, great for S01–S30 sequential logs). */
 export function computeSessionVolume(sessions: WorkoutSession[], maxSessions = 14) {
   return [...sessions]
-    .reverse() // oldest -> newest
+    .reverse()
     .slice(-maxSessions)
     .map((s) => ({
       label: s.sessionName,

@@ -161,7 +161,6 @@ export function HistoryView({
                   <p className="text-xs text-slate-500 dark:text-slate-400 font-mono-num mt-1">
                     {session.entries.length} {session.entries.length === 1 ? 'row' : 'rows'}
                     {session.totalSets > 0 ? ` · ${session.totalSets} sets` : ''}
-                    {session.duration ? ` · ${session.duration} min` : ''}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">

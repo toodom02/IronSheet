@@ -33,8 +33,7 @@ export function SessionDetailModal({
 
   if (!session) return null;
 
-  const hasBaseMicro =
-    bundle.mapping.baseWeight !== null && bundle.mapping.microWeight !== null;
+  const hasMicroCol = bundle.mapping.microWeight !== null;
 
   const startEdit = (entry: WorkoutEntry) => {
     setEditingRow(entry.rowNumber);
@@ -66,9 +65,8 @@ export function SessionDetailModal({
     const setsNum = toNonNegative(editSets);
     const repsNum = toNonNegative(editReps);
     const baseNum = toNonNegative(editBaseWeight);
-    const microNum = hasBaseMicro ? toNonNegative(editMicroWeight) : 0;
+    const microNum = hasMicroCol ? toNonNegative(editMicroWeight) : 0;
     const totalNum = Math.round((baseNum + microNum) * 100) / 100;
-    const volumeNum = Math.round(setsNum * repsNum * totalNum * 10) / 10;
 
     if (m.sets !== null && m.sets < updated.length) {
       updated[m.sets] = editSets.trim() === '' ? '' : setsNum;
@@ -82,16 +80,10 @@ export function SessionDetailModal({
     if (m.microWeight !== null && m.microWeight < updated.length) {
       updated[m.microWeight] = editMicroWeight.trim() === '' ? 0 : microNum;
     }
-    if (m.weight !== null && m.weight < updated.length) {
-      updated[m.weight] = totalNum;
-    }
-    if (m.totalVolume !== null && m.totalVolume < updated.length) {
-      updated[m.totalVolume] = volumeNum;
-    }
     // Keep notes strictly as literal string (valueInputOption=RAW prevents formula parsing)
     if (m.notes !== null && m.notes < updated.length) updated[m.notes] = editNotes.trim();
 
-    const weightDesc = hasBaseMicro && microNum > 0
+    const weightDesc = hasMicroCol && microNum > 0
       ? `${baseNum} + ${microNum} = ${totalNum} ${entry.unit}`
       : `${totalNum} ${entry.unit}`;
     const summary = `${entry.exercise || session.sessionName}: ${editSets || '—'} sets × ${editReps || '—'} reps @ ${weightDesc}`;
@@ -121,7 +113,6 @@ export function SessionDetailModal({
           <div className="min-w-0">
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {session.hasRealDate ? session.dateDisplay : 'No date logged'}
-              {session.duration ? ` · ${session.duration} min` : ''}
             </p>
             <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white truncate mt-0.5">
               {session.sessionName}
@@ -156,7 +147,7 @@ export function SessionDetailModal({
                     <p className="text-sm font-semibold text-slate-900 dark:text-white">
                       {entry.exercise || `Row ${entry.rowNumber}`}
                     </p>
-                    <div className={`grid ${hasBaseMicro ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-2`}>
+                    <div className={`grid ${hasMicroCol ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-2`}>
                       {bundle.mapping.sets !== null && (
                         <label className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
                           <span>Sets</span>
@@ -181,9 +172,9 @@ export function SessionDetailModal({
                           />
                         </label>
                       )}
-                      {(bundle.mapping.weight !== null || bundle.mapping.baseWeight !== null) && (
+                      {bundle.mapping.baseWeight !== null && (
                         <label className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
-                          <span>{hasBaseMicro ? `Base (${entry.unit})` : `Weight (${entry.unit})`}</span>
+                          <span>{hasMicroCol ? `Base (${entry.unit})` : `Weight (${entry.unit})`}</span>
                           <input
                             type="number"
                             inputMode="decimal"
@@ -194,7 +185,7 @@ export function SessionDetailModal({
                           />
                         </label>
                       )}
-                      {hasBaseMicro && (
+                      {hasMicroCol && (
                         <label className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
                           <span>Micro ({entry.unit})</span>
                           <input
@@ -265,7 +256,6 @@ export function SessionDetailModal({
                         {showMicro && entry.baseWeight !== null
                           ? ` (${entry.baseWeight} + ${entry.microWeight})`
                           : null}
-                        {entry.rpe !== null ? ` · RPE ${entry.rpe}` : null}
                       </p>
                       {(entry.estimated1RM !== null || entry.volume > 0) && (
                         <p className="text-xs text-slate-500 dark:text-slate-400 font-mono-num mt-0.5">
